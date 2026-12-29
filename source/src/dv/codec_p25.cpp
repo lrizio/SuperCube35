@@ -12,6 +12,7 @@
 #include "../modem/mmdvm.h"
 #include "config.h"
 #include "../devname.h"
+#include "../calib.h"
 #include "logtee.h"            // LAST include: from here on Serial is the logging tee (browser log viewer)
 
 namespace dv {
@@ -38,9 +39,10 @@ protected:
     if (d[0] == TAG_LOST) { if (rfAudio) endRf(nullptr); rfIdle(); return; }
     if (len < 2 + (int)P25_TERM_FRAME_LENGTH_BYTES) return;
     const bool sync = d[1] == 0x01;
-    if (!sync && !rfAudio) return;
+    if (!sync && !rfAudio && !calib::active()) return;
     uint8_t* f = d + 2;
     const bool valid = nid.decode(f);
+    if (calib::active()) { calib::frame(valid); return; }       // offset calibration: only counted
     if (!rfAudio && !valid) return;
     uint8_t duid = nid.getDUID();
     if (!valid) {                                            // follow the normal order when the NID was damaged

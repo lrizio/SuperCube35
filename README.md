@@ -5,7 +5,7 @@ drives a simplex **MMDVM_HS_Hat** radio modem over Wi-Fi. D-STAR, YSF/FCS, DMR, 
 caller map on the HOME screen and a browser page for full control. It is the 3.5 inch member of the SuperSpot family
 (see also [SuperCube](https://github.com/lrizio/SuperCube) and [SuperSpotX](https://github.com/lrizio/SuperSpotX)).
 
-Firmware version 0.36.1.
+Firmware version 0.37.0.
 
 ## What is here
 
@@ -31,7 +31,7 @@ Optional: an INA219 current sensor on the I2C pins (GPIO8 SDA, GPIO7 SCL, addres
 From the [latest release](https://github.com/lrizio/SuperCube35/releases/latest), with Python and esptool (`python -m pip install esptool`):
 
 ```
-python -m esptool --chip esp32s3 --port COMn write_flash 0x0 SuperCube35-v0.36.1-full.bin
+python -m esptool --chip esp32s3 --port COMn write_flash 0x0 SuperCube35-v0.37.0-full.bin
 ```
 
 The full image starts the unit with factory settings. To update a unit that already runs SuperCube35, write the app image at `0x10000`

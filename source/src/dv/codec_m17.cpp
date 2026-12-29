@@ -1,7 +1,9 @@
+#include "../devname.h"
 // M17 voice streams: modem frames <-> mrefd reflector packets. Follows MMDVMHost M17Control.cpp (the last release that had
 // M17) and M17Gateway's M17Network.cpp (GPL v2, G4KLX). Needs hat firmware 1.6 or newer (see mmdvm::modeSupported).
 // Any CAN is accepted from the radio, and transmissions use the last one heard (0 until then). Encrypted calls are ignored.
 #include "dv_link.h"
+#include "../calib.h"
 #include <esp_random.h>
 #include "../vendor/Defines.h"
 #include "../vendor/M17Defines.h"
@@ -13,7 +15,6 @@
 #include "../vendor/dv_tables.h"
 #include "../modem/mmdvm.h"
 #include "config.h"
-#include "../devname.h"
 #include "logtee.h"            // LAST include: from here on Serial is the logging tee (browser log viewer)
 
 namespace dv {
@@ -49,6 +50,7 @@ protected:
     memcpy(f, d + 2, sizeof f); memcpy(tmp, f, sizeof f);
     decorrelate(f, tmp); memcpy(f, tmp, sizeof f);
     interleave(tmp, f);
+    if (calib::active()) { if (d[0] != TAG_HEADER) calib::m17Frame(f + SYNC); return; }     // offset calibration: only counted
     CM17Convolution conv;
 
     if (d[0] == TAG_HEADER) {

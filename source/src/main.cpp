@@ -20,6 +20,7 @@
 #include "hostdb.h"
 #include "web/webui.h"
 #include "app.h"
+#include "calib.h"
 #include "net/wifi_mgr.h"
 #include "net/health.h"
 #include "presets.h"
@@ -47,7 +48,9 @@ static void setModeFlags(int sel) {
 }
 // Frequency offset (crystal correction) per mode: YSF (C4FM) needs it, so it has its own saved value (default -475 Hz);
 // D-STAR and DMR share another saved value that defaults to 0.
-static int offsetFor(int sel) { return sel == 2 ? prefs.getInt("rxoff", -475) : prefs.getInt("rxoffo", 0); }
+// Every mode has its own saved offset (RADIO > CALIBRATE finds it); until saved, DMR, P25 and M17 follow the D-STAR value.
+static const char* offKey(int sel) { return sel == 2 ? "rxoff" : sel == 3 ? "rxoffd" : sel == 4 ? "rxoffp" : sel == 5 ? "rxoffn" : sel == 6 ? "rxoffm" : "rxoffo"; }
+static int offsetFor(int sel) { return sel == 2 ? prefs.getInt("rxoff", -475) : sel == 5 ? prefs.getInt("rxoffn", 175) : prefs.getInt(offKey(sel), prefs.getInt("rxoffo", 0)); }   // NXDN: +175 Hz found on SuperSpotM by sweeping a real radio
 // Only the current mode keeps a link: a link left behind in another mode would go on adding its calls to HEARD (user, 2026-11-29).
 // Each mode still remembers its reflector; LINK reconnects it. sel 0 (D-STAR + YSF test mode) keeps both of those.
 static void dropOtherLinks(int sel) {
@@ -72,8 +75,8 @@ static uint32_t bootCount = 0;
 void appSetMode(int sel) { applyModeSel(sel); }
 int  appModeSel() { return modeSel; }
 void appSetOffset(long hz) {                                   // saved for the current mode (YSF has its own value)
-  mmdvm::config().rxOffsetHz = mmdvm::config().txOffsetHz = hz; prefs.putInt(modeSel == 2 ? "rxoff" : "rxoffo", (int)hz);
-  Serial.printf("[modem] frequency offset %+ld Hz saved for %s\n", hz, modeSel == 2 ? "YSF" : "all other modes"); mmdvm::startConfig();
+  mmdvm::config().rxOffsetHz = mmdvm::config().txOffsetHz = hz; prefs.putInt(offKey(modeSel), (int)hz);
+  Serial.printf("[modem] frequency offset %+ld Hz saved for %s\n", hz, MODE_NAMES[modeSel]); mmdvm::startConfig();
 }
 static bool freqPending = false; static uint32_t freqPrev = 0, freqNew = 0; static char freqMsg[80] = "";
 uint32_t appFrequencyHz() { return mmdvm::config().rxHz; }
@@ -357,6 +360,7 @@ void loop() {
   hostdb::service(now);
   ysfnet::service(now);
   dv::serviceAll(now);
+  calib::service(now);
   webui::service(now);
   screen::service(now);
   {                                                                     // a new call: wake the screen, and write each finished call to the history

@@ -1,7 +1,7 @@
 // SuperSpot pin map and constants (see DESIGN.md section 2). SuperCube35: Waveshare ESP32-S3-Touch-LCD-3.5 (ESP32-S3R8, 320x480 ST7796 SPI TFT shown 480x320) + MMDVM hat.
 #pragma once
 
-#define FW_VERSION      "0.36.1"          // shown on screen; bump on every change
+#define FW_VERSION      "0.37.0"          // shown on screen; bump on every change
 
 // Modem UART on the 2.54 mm header: GPIO44 = header pin 25 (RXD), GPIO43 = header pin 27 (TXD); console is native USB so UART0 is free.
 // Kept as SuperCube40 (TX 44 / RX 43, verified there); swap if the modem does not answer. Simplex hat, powered from header 3V3 (pin 31) + GND (pin 29). 3.3 V logic.

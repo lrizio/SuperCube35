@@ -21,6 +21,7 @@
 #include "worldmap.h"
 #include "../calllog.h"
 #include "../devname.h"
+#include "../calib.h"
 #include <Preferences.h>
 #include "../ysf/ysf_net.h"
 #include "../dv/dv_link.h"
@@ -108,6 +109,7 @@ static void initStyles() {
 // ── widgets ──
 static lv_obj_t *pages[NPAGES], *navBtn[NPAGES];
 static lv_obj_t *lblTitle, *lblWifi, *chipTx;
+static lv_obj_t *lockLayer, *holdProg;                                             // screen lock layer and the hold-progress line (from SuperSpotM)
 static lv_obj_t *hBig, *hSub, *hModem, *hCount, *hEcho, *btnMode, *btnArm, *btnLink, *hHd[4], *hHint;   // btnArm is on RADIO, btnLink on HOME
 static uint8_t homeView = 0;                                                      // HOME panel: 0 = the caller's region, 1 = the world, 2 = the modem details; a tap steps on
 static Col linkCol = C_BLUE;
@@ -234,6 +236,7 @@ void showPage(int i) {
     lv_obj_invalidate(navBtn[k]);                                // a glass button has no style that changes with the state
   }
   if (i == 3) post(Cmd::WIFI_SCAN);                              // opening the WiFi page refreshes the list
+  if (lockLayer) lv_obj_move_foreground(lockLayer);              // a page opened by command while locked stays locked
 }
 int currentPage() { return curPage; }
 
@@ -431,6 +434,50 @@ static bool openPopup(const char* title) {
   mkBtn(popup, "CLOSE", X(166), Y(224), X(148), Y(42), cbPopupClose, 0, C_RED);
   return true;
 }
+// CALIBRATE (button on the RADIO page): find the receive offset with the radio transmitting (calib.cpp does the work)
+static lv_obj_t *calMsg, *calBig, *calBar, *calInfo, *calGoBtn;
+static void cbCalGo(lv_event_t*) { if (calib::state() == calib::State::DONE) calib::requestSave(); else if (!calib::active()) calib::requestStart(); }
+static void cbCalGone(lv_event_t*) { calib::requestCancel(); calMsg = calBig = calBar = calInfo = calGoBtn = nullptr; }   // closing drops an unsaved result
+static void cbCalOpen(lv_event_t*) {
+  if (!openPopup("CALIBRATE")) return;
+  lv_obj_add_event_cb(popup, cbCalGone, LV_EVENT_DELETE, nullptr);
+  calMsg = mkLabel(popup, FONT(20), COL_TXT, X(10), Y(34), X(460));
+  lv_label_set_long_mode(calMsg, LV_LABEL_LONG_WRAP);
+  calBig = mkLabel(popup, FONT(28), COL_YEL, X(10), Y(104), X(460));
+  lv_obj_t* track = mkWell(popup, X(10), Y(150), X(460), Y(16));
+  calBar = lv_obj_create(track); lv_obj_remove_style_all(calBar);
+  lv_obj_set_pos(calBar, 0, 0); lv_obj_set_size(calBar, 0, Y(16));
+  lv_obj_set_style_bg_color(calBar, COL_CYAN, 0); lv_obj_set_style_bg_opa(calBar, LV_OPA_COVER, 0);
+  calInfo = mkLabel(popup, FONT(16), COL_CYAN, X(10), Y(178), X(460));
+  calGoBtn = mkBtn(popup, "START", X(10), Y(224), X(148), Y(42), cbCalGo, 0, C_GREEN);
+}
+static void updateCal() {
+  if (!calMsg) return;
+  const calib::State cs = calib::state();
+  const mmdvm::RfConfig& c = mmdvm::config();
+  char b[80];
+  const char* go = "START";
+  if (!calib::supported()) {
+    setText(calMsg, "Select a mode first."); setText(calBig, ""); setText(calInfo, "");
+  } else if (calib::active()) {
+    setText(calMsg, "Hold the PTT on your radio. If it times out, press it again at once.");
+    snprintf(b, sizeof b, "%+ld Hz", calib::offsetNow()); setText(calBig, b);
+    snprintf(b, sizeof b, "%s pass   good frames %d of %d", cs == calib::State::COARSE ? "first" : "second", calib::stepGood(), calib::stepAll()); setText(calInfo, b);
+    go = "...";
+  } else if (cs == calib::State::DONE) {
+    setText(calMsg, "Done, you can release the PTT. SAVE keeps this offset.");
+    snprintf(b, sizeof b, "%+ld Hz", calib::result()); setText(calBig, b);
+    snprintf(b, sizeof b, "it was %+ld Hz", calib::previous()); setText(calInfo, b);
+    go = "SAVE";
+  } else if (cs == calib::State::FAILED) {
+    setText(calMsg, calib::failure()); setText(calBig, ""); setText(calInfo, "the offset was not changed");
+  } else {
+    setText(calMsg, "Finds the best receive offset. Press and hold the PTT, then START. It takes one to two minutes.");
+    snprintf(b, sizeof b, "%+ld Hz", (long)c.rxOffsetHz); setText(calBig, b); setText(calInfo, "offset in use now");
+  }
+  btnText(calGoBtn, go);
+  lv_obj_set_width(calBar, X(460) * calib::progress() / 100);
+}
 static void cbMdPick(lv_event_t* e) {
   char a[4]; snprintf(a, sizeof a, "%d", (int)(intptr_t)lv_event_get_user_data(e)); post(Cmd::MODE_SET, a);
   closePopup();
@@ -507,13 +554,59 @@ static void styleKeyboard(lv_obj_t* kb) {
 }
 
 // ── build ──
+// Screen lock: a long press anywhere on the home page locks the screen, another long press anywhere unlocks it. While locked a see-through
+// layer above everything swallows all touches; the home page stays live underneath. Saved: a restart comes back locked.
+static const uint32_t LOCK_HOLD_MS = 1500;
+static uint32_t holdStartMs = 0;
+static bool holdDone = false;
+static void cbHold(lv_event_t* e);
+static void saveLock(bool on) { Preferences p; if (p.begin("uilock", false)) { if (p.getBool("on", false) != on) p.putBool("on", on); p.end(); } }
+static bool savedLock() { Preferences p; bool on = false; if (p.begin("uilock", false)) { on = p.getBool("on", false); p.end(); } return on; }
+static void setLocked(bool on) {
+  if (on == (lockLayer != nullptr)) return;
+  saveLock(on);
+  if (!on) { lv_obj_delete_async(lockLayer); lockLayer = nullptr; Serial.println("[ui] screen unlocked"); return; }
+  lockLayer = lv_obj_create(lv_screen_active());          // on the screen itself, so screenshots show it
+  lv_obj_remove_style_all(lockLayer);
+  lv_obj_set_pos(lockLayer, 0, 0); lv_obj_set_size(lockLayer, LCD_W, LCD_H);
+  lv_obj_add_flag(lockLayer, LV_OBJ_FLAG_CLICKABLE); lv_obj_remove_flag(lockLayer, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_event_cb(lockLayer, cbHold, LV_EVENT_ALL, nullptr);
+  const int top = Y(PAGE_Y + HOME_BTN_Y - 2);                          // in place of the home buttons and the page bar: says that the screen is locked
+  lv_obj_t* bar = mkWell(lockLayer, 0, top, LCD_W, LCD_H - top);
+  lv_obj_set_style_bg_color(bar, lv_color_hex(0x0A1428), 0); lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+  lv_obj_remove_flag(bar, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t* t = mkLabel(bar, FONT(28), COL_WARN, 0, Y(HOME_BTN_H < 40 ? 5 : 14), LCD_W - 4); lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0); lv_label_set_text(t, "SCREEN LOCKED");
+  t = mkLabel(bar, FONT(16), COL_DIM, 0, Y(HOME_BTN_H < 40 ? 32 : 48), LCD_W - 4); lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0); lv_label_set_text(t, "long press to unlock");
+  Serial.println("[ui] screen locked");
+}
+static void cbHold(lv_event_t* e) {
+  const lv_event_code_t code = lv_event_get_code(e);
+  if (code == LV_EVENT_PRESSED) { holdStartMs = millis(); holdDone = false; }
+  else if (code == LV_EVENT_PRESSING && !holdDone) {
+    const uint32_t held = millis() - holdStartMs;
+    if (held >= LOCK_HOLD_MS) {
+      holdDone = true;
+      lv_indev_wait_release(lv_indev_active());          // lifting the finger must not also count as a tap
+      lv_obj_add_flag(holdProg, LV_OBJ_FLAG_HIDDEN);
+      setLocked(!lockLayer);
+    } else if (held > 350) {                             // not for an ordinary tap: a line grows along the bottom while held
+      lv_obj_remove_flag(holdProg, LV_OBJ_FLAG_HIDDEN); lv_obj_move_foreground(holdProg);
+      lv_obj_set_width(holdProg, LCD_W * held / LOCK_HOLD_MS);
+    }
+  } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) lv_obj_add_flag(holdProg, LV_OBJ_FLAG_HIDDEN);
+}
+static void holdWatch(lv_obj_t* o) {                         // every touchable part of the home page
+  if (lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE)) lv_obj_add_event_cb(o, cbHold, LV_EVENT_ALL, nullptr);
+  for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) holdWatch(lv_obj_get_child(o, i));
+}
+
 static void applyHomeView() {
   lv_obj_t* det[] = { hBig, hRssi, hHd[0], hHd[1], hHd[2], hHd[3], hSub, hModem, hCount, hEcho, hHint };
   const bool homeMap = homeView != 2;
   for (lv_obj_t* o : det) if (homeMap) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
   worldmap::show(homeMap);
 }
-static void cbHomeView(lv_event_t*) {                         // a tap on the HOME panel: caller's region -> world -> modem details
+static void cbHomeView(lv_event_t*) {                         // a short tap on the HOME panel: caller's region -> world -> modem details (a long press is the screen lock)
   homeView = (homeView + 1) % 3; applyHomeView();
   Preferences p; if (p.begin("uihome", false)) { p.putUChar("view", homeView); p.end(); }
 }
@@ -566,6 +659,15 @@ void init() {
   btnMode = mkBtn(p, "MODE", X(8), Y(HOME_BTN_Y), X(148), Y(HOME_BTN_H), cbMode, 0);
   btnLink = mkBtn(p, "LINK", X(166), Y(HOME_BTN_Y), X(148), Y(HOME_BTN_H), cbHomeLink, 0);   // link / unlink the reflector (DMR: the network), as RADIO > NET
   mkBtn(p, "PROFILES", X(324), Y(HOME_BTN_Y), X(148), Y(HOME_BTN_H), cbPfOpen, 0, C_PURPLE);
+  if (!holdProg) {
+    holdProg = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(holdProg);
+    lv_obj_set_pos(holdProg, 0, LCD_H - 8); lv_obj_set_size(holdProg, 0, 8);
+    lv_obj_set_style_bg_color(holdProg, COL_CYAN, 0); lv_obj_set_style_bg_opa(holdProg, LV_OPA_COVER, 0);
+    lv_obj_remove_flag(holdProg, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(holdProg, LV_OBJ_FLAG_HIDDEN);
+  }
+  holdWatch(p);
 
   p = mkPage(1);                                                                 // HEARD
   well = mkWell(p, X(6), Y(2), X(468), Y(192));
@@ -593,11 +695,13 @@ void init() {
   rHd[2] = mkHead(well, "BOOT", X(8), Y(119));  rBoot = mkLabel(well, FONT(14), COL_DIM, X(76), Y(119), X(388));
   lv_label_set_long_mode(rStat, LV_LABEL_LONG_CLIP); lv_label_set_long_mode(rCfg, LV_LABEL_LONG_CLIP); lv_label_set_long_mode(rBoot, LV_LABEL_LONG_CLIP);
   lv_label_set_text(rBoot, bootText);
-  mkBtn(p, "CONFIG", X(6), Y(146), X(88), Y(46), cbCfg, 0, C_BLUE, FONT(14));
-  mkBtn(p, "RESET", X(99), Y(146), X(88), Y(46), cbReset, 0, C_BLUE, FONT(14));
-  btnArm = mkBtn(p, "ARM TX", X(192), Y(146), X(96), Y(46), cbArm, 0, C_BLUE, FONT(14));   // arms the D-STAR echo test / replay (10 min)
-  mkBtn(p, "REPLAY", X(293), Y(146), X(88), Y(46), cbReplay, 0, C_BLUE, FONT(14));
-  btnNet = mkBtn(p, "NET: OFF", X(386), Y(146), X(88), Y(46), cbNet, 0, C_BLUE, FONT(14));
+  // six buttons, each as wide as its longest text needs (DISARM TX, LINK: OFF), as on SuperSpotM
+  mkBtn(p, "CONFIG", X(6), Y(146), X(66), Y(46), cbCfg, 0, C_BLUE, FONT(14));
+  mkBtn(p, "RESET", X(77), Y(146), X(56), Y(46), cbReset, 0, C_BLUE, FONT(14));
+  btnArm = mkBtn(p, "ARM TX", X(138), Y(146), X(88), Y(46), cbArm, 0, C_BLUE, FONT(14));   // arms the D-STAR echo test / replay (10 min)
+  mkBtn(p, "REPLAY", X(231), Y(146), X(66), Y(46), cbReplay, 0, C_BLUE, FONT(14));
+  btnNet = mkBtn(p, "NET: OFF", X(302), Y(146), X(78), Y(46), cbNet, 0, C_BLUE, FONT(14));
+  mkBtn(p, "CALIBRATE", X(385), Y(146), X(89), Y(46), cbCalOpen, 0, C_ORANGE, FONT(14));
 
   p = mkPage(3);                                                                 // WIFI
   wStatus = mkLabel(p, FONT(16), COL_CYAN, X(8), Y(2), X(464));
@@ -767,6 +871,7 @@ void init() {
 
   showPage(0);
   displayUnlock();
+  if (savedLock()) setLocked(true);                  // locked before the restart
 }
 
 // ── dynamic content ──
@@ -826,6 +931,7 @@ static void updateMap(uint32_t now, const mmdvm::Info& m, bool alive, const char
 }
 
 void update(uint32_t now) {
+  updateCal();
   static uint32_t last = 0;
   if (now - last < 150) return;
   last = now;

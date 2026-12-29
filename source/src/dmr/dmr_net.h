@@ -18,7 +18,14 @@ struct NetCall {                         // the latest call heard FROM the netwo
   uint32_t frames = 0, lastMs = 0;
 };
 
-void begin();                            // load the target from dmr_secrets.h (if present); stays disabled
+void begin();                            // load the target (web settings, else dmr_secrets.h); stays disabled
+bool saveNetwork(const char* host, uint16_t port, const char* password, const char* options, const char* name);   // empty host: forget; restart to apply
+String savedPassword();                  // the password in use (never sent to the browser)
+const char* host();
+uint16_t port();
+const char* defaultOptions();
+bool hasPassword();
+int source();                            // 0 none, 1 web page, 2 dmr_secrets.h
 void restore();                          // after a restart: connect again if the network was on before it
 void setTarget(const char* host, uint16_t port, uint32_t id, const char* password, const char* options, const char* name);
 void enable(bool on);

@@ -1,9 +1,11 @@
+#include "../devname.h"
 // NXDN (4800 baud): modem frames <-> NXDNReflector "NXDND" packets. Follows MMDVMHost NXDNControl.cpp and the framing of
 // NXDNGateway NXDNNetwork.cpp (GPL v2, G4KLX), voice only. The 33 voice bytes of an NXDND packet are the same layout as
 // MMDVMHost's own network record: LICH, 4 SACCH bytes, then 2 x 14 bytes of voice or FACCH1.
 // RAN: any RAN is accepted from the radio, and transmissions use the last one heard (1 until then). Calls to the reflector
 // are sent with the linked talkgroup as destination, whatever group the radio is set to.
 #include "dv_link.h"
+#include "../calib.h"
 #include "../vendor/Defines.h"
 #include "../vendor/NXDNDefines.h"
 #include "../vendor/NXDNLICH.h"
@@ -15,7 +17,6 @@
 #include "../vendor/dv_tables.h"
 #include "../modem/mmdvm.h"
 #include "config.h"
-#include "../devname.h"
 #include "logtee.h"            // LAST include: from here on Serial is the logging tee (browser log viewer)
 
 namespace dv {
@@ -49,6 +50,7 @@ protected:
     memcpy(buf, d, sizeof buf);
     uint8_t* f = buf + 2;
     scramble(f);
+    if (calib::active()) { CNXDNSACCH s; calib::frame(s.decode(f)); return; }     // offset calibration: only counted
     CNXDNLICH lich;
     if (lich.decode(f)) lastLich = lich;
     if (lastLich.getDirection() == NXDN_LICH_DIRECTION_OUTBOUND) return;

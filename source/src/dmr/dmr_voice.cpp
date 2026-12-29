@@ -3,6 +3,7 @@
 #include "dmr_burst.h"
 #include "config.h"
 #include "../devname.h"
+#include "../calib.h"
 #include "../modem/mmdvm.h"
 #include "../dstar/echo.h"
 #ifdef DMR_TEST_HOST
@@ -169,7 +170,7 @@ void onNetPacket(const uint8_t* p) {
   if (!group && dst != devname::ownId()) return;
   const uint32_t now = millis();
   if (tx == Tx::IDLE) {
-    if (term || (sid == doneStream && now - doneMs < 3000) || now - doneMs < 300) return;
+    if (term || (sid == doneStream && now - doneMs < 3000) || now - doneMs < 300 || calib::active()) return;     // no transmitting while calibrating
     if (rf.active && now - rf.lastMs < 1000) return;
     if (!ring) ring = (uint8_t (*)[33])ps_malloc(RING * 33);
     if (!ring) return;
