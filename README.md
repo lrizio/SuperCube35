@@ -5,8 +5,7 @@ drives a simplex **MMDVM_HS_Hat** radio modem over Wi-Fi. D-STAR, YSF/FCS, DMR, 
 caller map on the HOME screen and a browser page for full control. It is the 3.5 inch member of the SuperSpot family
 (see also [SuperCube](https://github.com/lrizio/SuperCube) and [SuperSpotX](https://github.com/lrizio/SuperSpotX)).
 
-Firmware source and guide: version 0.38.0 (NXDN callers are shown by callsign, from a list of about 21,000 IDs that the unit keeps up to
-date). The ready-built firmware under Releases is still version 0.37.0; build from source for 0.38.0.
+Firmware version 0.38.0.
 
 ## What is here
 
@@ -14,7 +13,7 @@ date). The ready-built firmware under Releases is still version 0.37.0; build fr
 |---|---|
 | [`SuperCube35 User Guide.pdf`](SuperCube35%20User%20Guide.pdf) | every screen, the wiring, the caller map, your station settings, the browser page, battery and INA219 sensor, troubleshooting |
 | `source/` | the firmware (PlatformIO project, env `cube35`) |
-| [Releases](https://github.com/lrizio/SuperCube35/releases) | ready-built firmware v0.37.0: a full image and an app-only image |
+| [Releases](https://github.com/lrizio/SuperCube35/releases) | ready-built firmware: a full image and an app-only image |
 
 ## Wiring
 
@@ -32,7 +31,7 @@ Optional: an INA219 current sensor on the I2C pins (GPIO8 SDA, GPIO7 SCL, addres
 From the [latest release](https://github.com/lrizio/SuperCube35/releases/latest), with Python and esptool (`python -m pip install esptool`):
 
 ```
-python -m esptool --chip esp32s3 --port COMn write_flash 0x0 SuperCube35-v0.37.0-full.bin
+python -m esptool --chip esp32s3 --port COMn write_flash 0x0 SuperCube35-v0.38.0-full.bin
 ```
 
 The full image starts the unit with factory settings. To update a unit that already runs SuperCube35, write the app image at `0x10000`
