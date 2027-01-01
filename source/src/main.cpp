@@ -18,6 +18,7 @@
 #include "ysf/ysf_net.h"
 #include "dv/dv_link.h"
 #include "hostdb.h"
+#include "dv/nxdn_ids.h"
 #include "web/webui.h"
 #include "app.h"
 #include "calib.h"
@@ -416,9 +417,10 @@ void loop() {
     else if (ch == 'H') Serial.println(hostdb::startUpdate() ? "[hostdb] update started" : "[hostdb] cannot start (busy / no Wi-Fi)");   // download the reflector lists now
     else if (ch == 'J') hostdb::selfTest();                                       // reflector list status and checks
     else if (ch == 'D') mmdvm::dmrDump();
-    else if (ch == 'I') {                                                        // 'I id' = DMR ID -> callsign lookup test
+    else if (ch == 'I') {                                                        // 'I id' = DMR (and NXDN) ID -> callsign lookup test
       unsigned long id = Serial.readStringUntil('\n').toInt(); char cs[12];
       if (dmrdb::lookup(id, cs, sizeof cs)) Serial.printf("[dmrdb] %lu = %s\n", id, cs); else Serial.printf("[dmrdb] %lu not found\n", id);
+      if (id > 0 && id < 65536) { nxdnid::name(id, cs, sizeof cs); Serial.printf("[nxdnid] %lu = %s\n", id, cs); }
     }
     else if (ch == 'L') {                                                        // 'L XRF757 D' = link to a DExtra reflector module
       String a = Serial.readStringUntil('\n'); a.trim(); char nm[16], md[4] = "D";

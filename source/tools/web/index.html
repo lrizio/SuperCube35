@@ -335,7 +335,7 @@ function modUpload(){var f=$('modFile').files[0],m=$('modMsg');if(!f){toast('cho
 function hostdb(){fetch('/api/hostdb').then(function(r){return r.json()}).then(function(j){var h='';
  h+='<b>Status</b><span>'+esc(j.msg)+'</span>';
  h+='<b>Last full update</b><span>'+(j.ok?new Date(j.ok*1000).toLocaleString():'never (built-in lists from April 2025)')+'</span>';
- j.sets.forEach(function(x){h+='<b>'+x.l+'</b><span>'+x.n+' reflectors '+(x.d?'(downloaded)':'(built-in)')+'</span>'});
+ j.sets.forEach(function(x){h+='<b>'+x.l+'</b><span>'+x.n+' '+(x.u||'reflectors')+' '+(x.d?'(downloaded)':'(built-in)')+'</span>'});
  $('hdKv').innerHTML=h;$('hdBtn').disabled=j.busy;
  $('hdNote').textContent='Source: '+j.src+'. Checked every week over the internet; a list that fails its checks is ignored and the old one stays.';
  if(j.busy)setTimeout(function(){if(tab=='sys')hostdb()},2000);else if(window.hdWas){window.hdWas=0;poll()}

@@ -30,6 +30,11 @@ int appModeSel() { return curSel; }
 namespace wifimgr { bool connected() { return true; } }
 namespace echo { bool busy() { return false; } }
 namespace dmrdb { bool lookup(uint32_t, char*, size_t) { return false; } }
+namespace nxdnid { void name(uint16_t id, char* o, size_t n) { snprintf(o, n, "ID %u", id); } }
+namespace calib { bool active() { return false; } void frame(bool) {} void m17Frame(const uint8_t*) {} }
+#include "hostdb.h"
+#include "dv/dv_hosts.h"
+namespace hostdb { const DvHost* dv(Set s, int& n) { n = s == P25 ? N_P25_HOSTS : s == NXDN ? N_NXDN_HOSTS : N_M17_HOSTS; return s == P25 ? P25_HOSTS : s == NXDN ? NXDN_HOSTS : M17_HOSTS; } }
 
 static std::vector<std::pair<uint8_t, Bytes>> rfOut;     // (modem command, data) the firmware asked the modem to transmit
 static std::string lastHeardCall, lastHeardTo;
@@ -213,7 +218,7 @@ static void testM17() {
   for (auto& f : air) radio(l, f.first == mmdvm::CMD_M17_LINK_SETUP ? TAG_HEADER : f.first == mmdvm::CMD_M17_EOT ? TAG_EOT : TAG_DATA, f.second, 40);
   std::vector<Bytes> back;
   for (auto& p : udpSent) if (p.size() == 54) back.push_back(p);
-  check(lastHeardCall.rfind("VK3EI", 0) == 0, "radio call decoded (the relayed frames carry the hotspot's callsign)");
+  check(lastHeardCall.rfind("N0CALL", 0) == 0, "radio call decoded (the relayed frames carry the hotspot's callsign)");
   check(back.size() == 25, "24 voice frames plus the closing frame come back");
   int bad = 0, fnBad = 0;
   for (size_t n = 0; n < 23 && n < back.size(); n++) {

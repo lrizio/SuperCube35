@@ -32,6 +32,8 @@ public:
   char operator[](int i) const { return s[i]; }
   String& operator+=(const String& o) { s += o.s; return *this; }
   String& operator+=(const char* o) { s += o; return *this; }
+  String& operator+=(char c) { s += c; return *this; }
+  void remove(int i) { s.erase(i); }
   friend String operator+(const String& a, const String& b) { String r; r.s = a.s + b.s; return r; }
 };
 
@@ -40,4 +42,6 @@ struct SerialShim {
   int printf(const char* f, ...) { va_list a; va_start(a, f); ::printf("    log: "); int n = vprintf(f, a); va_end(a); return n; }
 };
 extern SerialShim Serial;
+struct EspShim { uint64_t getEfuseMac() { return 0; } };
+static EspShim ESP;
 class HardwareSerial {};

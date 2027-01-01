@@ -2,6 +2,7 @@
 .vscode/
 *.o
 *.bin
+!tools/data/nxdnids.bin
 include/secrets.h
 include/dmr_secrets.h
 *.png
@@ -9,6 +10,7 @@ include/dmr_secrets.h
 !docs/guide/*.png
 !docs/guide/*.jpg
 tools/data/DMRIds.dat
+tools/data/NXDN.csv
 tools/data/dmrdb.bin
 __pycache__/
 include/web_secrets.h
@@ -17,3 +19,4 @@ tools/_*.py
 docs/compare/
 build.log
 upload.log
+tools/**/*.exe

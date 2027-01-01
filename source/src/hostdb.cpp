@@ -16,6 +16,7 @@
 #include "dstar/dextra_hosts.h"      // the built-in tables: only this file includes them
 #include "ysf/ysf_hosts.h"
 #include "dv/dv_hosts.h"
+#include "dv/nxdn_ids.h"
 #include "logtee.h"                  // LAST include: from here on Serial is the logging tee (browser log viewer)
 
 namespace hostdb {
@@ -244,7 +245,7 @@ static void updTask(void*) {
   const char* oldText[NSETS] = {}; uint32_t oldTl[NSETS] = {};
   if (oldSlot >= 0) { uint32_t off = 0; int set; const char* text; uint32_t tl; while (section(oldPay, oldLen, off, set, text, tl)) if (set >= 0 && set < NSETS) { oldText[set] = text; oldTl[set] = tl; } }
   char* newTxt[NSETS] = {}; uint32_t newLen[NSETS] = {}; String newEtag[NSETS];
-  int nNew = 0, nSame = 0, nFail = 0;
+  int nNew = 0, nFail = 0; bool idNew = false; const int nLists = NSETS + 1;             // the host lists, then the NXDN ID list
   { IPAddress ip; const bool r = WiFi.hostByName("www.pistar.uk", ip); Serial.printf("[hostdb] DNS www.pistar.uk: %s %s, clock %ld\n", r ? "ok" : "FAILED", ip.toString().c_str(), (long)time(nullptr)); }
   {
     bool tlsOk = true; int nPlain = 0;                                   // HTTPS first; plain HTTP only if the unit has too little RAM for TLS (never after a certificate error)
@@ -252,26 +253,29 @@ static void updTask(void*) {
     HTTPClient http; http.setConnectTimeout(8000); http.setTimeout(15000); http.setReuse(true);
     http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS); http.setUserAgent("SuperCube35/" FW_VERSION " (hotspot host lists)");
     const char* hk[] = { "ETag" }; http.collectHeaders(hk, 1);
-    for (int s = 0; s < NSETS; s++) {
-      setMsg("downloading %s (%d of %d)", LABEL[s], s + 1, (int)NSETS);
-      char key[4]; snprintf(key, sizeof key, "e%d", s);
-      const String etag = oldText[s] ? pf.getString(key, "") : String("");
+    auto get = [&](const char* label, const char* file, const String& etag) -> int {
       int code = -1;
       for (int attempt = 0; attempt < 2; attempt++) {
         const bool tls = tlsOk;
-        const String url = String(tls ? URL_BASE : URL_BASE_PLAIN) + FILES[s];
+        const String url = String(tls ? URL_BASE : URL_BASE_PLAIN) + file;
         const bool began = tls ? http.begin(sc, url) : http.begin(wc, url);
-        if (!began) { Serial.printf("[hostdb] %s: begin failed\n", LABEL[s]); break; }
+        if (!began) { Serial.printf("[hostdb] %s: begin failed\n", label); break; }
         if (etag.length()) http.addHeader("If-None-Match", etag);
         code = http.GET();
         if (code >= 0) { if (!tls) nPlain++; break; }
         char em[100] = ""; const int le = sc.lastError(em, sizeof em);
-        Serial.printf("[hostdb] %s: %s connect error (%d) %s\n", LABEL[s], tls ? "TLS" : "HTTP", le, em);
+        Serial.printf("[hostdb] %s: %s connect error (%d) %s\n", label, tls ? "TLS" : "HTTP", le, em);
         http.end();
         if (tls && le == -0x7F00) { tlsOk = false; Serial.println("[hostdb] not enough free RAM for TLS: using plain HTTP for these public lists"); continue; }   // MBEDTLS_ERR_SSL_ALLOC_FAILED
         break;
       }
-      if (code == 304) { nSame++; Serial.printf("[hostdb] %s: unchanged\n", LABEL[s]); http.end(); continue; }
+      return code;
+    };
+    for (int s = 0; s < NSETS; s++) {
+      setMsg("downloading %s (%d of %d)", LABEL[s], s + 1, nLists);
+      char key[4]; snprintf(key, sizeof key, "e%d", s);
+      const int code = get(LABEL[s], FILES[s], oldText[s] ? pf.getString(key, "") : String(""));
+      if (code == 304) { Serial.printf("[hostdb] %s: unchanged\n", LABEL[s]); http.end(); continue; }
       bool good = false;
       if (code == 200 && http.getSize() <= (int)MAX_FILE) {
         String body = http.getString();
@@ -297,11 +301,20 @@ static void updTask(void*) {
       if (!good) nFail++;
       http.end();
     }
+    if (nxdnid::storage()) {
+      setMsg("downloading NXDN IDs (%d of %d)", nLists, nLists);
+      const int code = get("NXDN IDs", nxdnid::FILE_NAME, nxdnid::downloaded() ? pf.getString("eid", "") : String(""));
+      if (code == 304) Serial.println("[hostdb] NXDN IDs: unchanged");
+      else if (code == 200 && nxdnid::save(http)) { idNew = true; pf.putString("eid", http.header("ETag")); }
+      else { nFail++; Serial.printf("[hostdb] NXDN IDs: failed (HTTP %d)\n", code); }
+      http.end();
+    }
     http.end(); sc.stop(); wc.stop(); plainCount = nPlain;
   }
   if (nNew == 0) {
-    if (nFail == 0) { setMsg("lists are up to date"); if (clockOk) { lastOk = lastTry; pf.putUInt("ok", lastOk); } }
-    else setMsg("update failed (%d of %d lists), keeping the current lists", nFail, (int)NSETS);
+    if (nFail == 0) { setMsg(idNew ? "updated the NXDN ID list" : "lists are up to date"); if (clockOk) { lastOk = lastTry; pf.putUInt("ok", lastOk); } }
+    else if (idNew) setMsg("updated the NXDN ID list, others failed (kept)");
+    else setMsg("update failed (%d of %d lists), keeping the current lists", nFail, nLists);
   } else {
     uint32_t total = 0, nsec = 0;
     for (int s = 0; s < NSETS; s++) { const uint32_t l = newTxt[s] ? newLen[s] : oldText[s] ? oldTl[s] : 0; if (l) { total += sizeof(SecHdr) + l; nsec++; } }
@@ -322,7 +335,7 @@ static void updTask(void*) {
     if (wrote) {
       for (int s = 0; s < NSETS; s++) if (newTxt[s]) { char key[4]; snprintf(key, sizeof key, "e%d", s); pf.putString(key, newEtag[s]); }
       if (clockOk && nFail == 0) { lastOk = lastTry; pf.putUInt("ok", lastOk); }
-      setMsg("updated %d list%s%s%s", nNew, nNew == 1 ? "" : "s", nFail ? ", others failed (kept)" : "", plainCount ? " (plain HTTP: no RAM for HTTPS)" : "");
+      setMsg("updated %d list%s%s%s", nNew + idNew, nNew + idNew == 1 ? "" : "s", nFail ? ", others failed (kept)" : "", plainCount ? " (plain HTTP: no RAM for HTTPS)" : "");
       pending = true;
     } else setMsg("could not save the new lists, keeping the current ones");
   }
@@ -342,6 +355,7 @@ bool startUpdate() {
 }
 
 void begin() {
+  nxdnid::begin();
   part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)0x41, "hosts");
   Preferences pf; pf.begin("hostdb", true); lastOk = pf.getUInt("ok", 0); lastTry = pf.getUInt("try", 0); pf.end();
   if (!part) { Serial.println("[hostdb] no hosts partition: built-in lists only"); return; }
@@ -351,6 +365,7 @@ void begin() {
 
 void service(uint32_t now) {
   if (pending) { pending = false; loadFlash(); }
+  nxdnid::service();
   static uint32_t chk = 0;
   if (busy || now < 120000 || now - chk < 60000) return;
   chk = now;
@@ -398,6 +413,7 @@ String statusJson() {
     const int n = tabs[s].arr ? tabs[s].n : builtinCount(s);
     o += "{\"l\":\""; o += LABEL[s]; o += "\",\"n\":"; o += n; o += ",\"b\":"; o += builtinCount(s); o += ",\"d\":"; o += tabs[s].arr ? "1" : "0"; o += "}";
   }
+  o += ",{\"l\":\"NXDN IDs\",\"u\":\"callsigns\",\"n\":"; o += nxdnid::count(); o += ",\"b\":"; o += nxdnid::builtinCount(); o += ",\"d\":"; o += nxdnid::downloaded() ? "1" : "0"; o += "}";
   return o + "]}";
 }
 

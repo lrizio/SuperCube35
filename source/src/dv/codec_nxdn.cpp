@@ -5,6 +5,7 @@
 // RAN: any RAN is accepted from the radio, and transmissions use the last one heard (1 until then). Calls to the reflector
 // are sent with the linked talkgroup as destination, whatever group the radio is set to.
 #include "dv_link.h"
+#include "nxdn_ids.h"
 #include "../calib.h"
 #include "../vendor/Defines.h"
 #include "../vendor/NXDNDefines.h"
@@ -217,7 +218,7 @@ private:
     rfAudio = true;
     rfSrc = rfL3.getSourceUnitId();
     char src[12], dst[16];
-    snprintf(src, sizeof src, "ID %u", rfSrc);
+    nxdnid::name(rfSrc, src, sizeof src);
     snprintf(dst, sizeof dst, "%s %u", rfL3.getIsGroup() ? "TG" : "ID", rfL3.getDestinationGroupId());
     rfHeard(src, dst);
   }
@@ -244,7 +245,7 @@ private:
   }
   bool startNet(uint16_t src, uint16_t dst) {
     char s[12], d[16];
-    snprintf(s, sizeof s, "ID %u", src); snprintf(d, sizeof d, "TG %u", dst);
+    nxdnid::name(src, s, sizeof s); snprintf(d, sizeof d, "TG %u", dst);
     if (!netBegin(s, d)) return false;
     netAudio = true;
     return true;
